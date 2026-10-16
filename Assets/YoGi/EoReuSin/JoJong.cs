@@ -58,9 +58,14 @@ public class CharacterMove : MonoBehaviour
     public float bounceSpeed = 2f;
 
     private Vector3 startPosition;
+    private CharacterController controller;
+    private float verticalVelocity;
+
+    public float gravity = -9.81f;
 
     void Start()
     {
+        controller = GetComponent<CharacterController>();
         if (thighL) thighLBase = thighL.localRotation;
         if (legL) legLBase = legL.localRotation;
         if (footL) footLBase = footL.localRotation;
@@ -97,8 +102,9 @@ public class CharacterMove : MonoBehaviour
                 turnSpeed * Time.deltaTime
             );
 
-            transform.position +=
-                direction * speed * Time.deltaTime;
+            GetComponent<CharacterController>().Move(
+    direction * speed * Time.deltaTime
+);
         }
 
         // Smooth walking start and stop
