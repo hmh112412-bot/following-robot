@@ -238,6 +238,11 @@ Transform:
   m_CorrespondingSourceObject: {fileID: -2282863000562964204, guid: dae172041db961746b2bb6b2cae2b5f0, type: 3}
   m_PrefabInstance: {fileID: 1286776138}
   m_PrefabAsset: {fileID: 0}
+--- !u!4 &250703715 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 2749477686777326087, guid: dae172041db961746b2bb6b2cae2b5f0, type: 3}
+  m_PrefabInstance: {fileID: 1286776138}
+  m_PrefabAsset: {fileID: 0}
 --- !u!4 &279292335 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -6677381884866629139, guid: dae172041db961746b2bb6b2cae2b5f0, type: 3}
@@ -2866,6 +2871,9 @@ PrefabInstance:
       insertIndex: 1
       addedObject: {fileID: 1919160215}
     m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: dae172041db961746b2bb6b2cae2b5f0, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1961747926}
     - targetCorrespondingSourceObject: {fileID: -5151492872390713093, guid: dae172041db961746b2bb6b2cae2b5f0, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1952544087}
@@ -3184,6 +3192,26 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 0.69114333, y: 1.6001706, z: 0.70679694}
   m_Center: {x: 0.008357315, y: 0.83972615, z: 0.14660169}
+--- !u!1 &1961747925 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: dae172041db961746b2bb6b2cae2b5f0, type: 3}
+  m_PrefabInstance: {fileID: 1286776138}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &1961747926
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1961747925}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dbf9dd6b1489613479230efcc7562f82, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::RandomFallController
+  visualModel: {fileID: 250703715}
+  movementScript: {fileID: 1952544087}
+  detectionTime: 5
 --- !u!4 &1962397277 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -778611468251357502, guid: dae172041db961746b2bb6b2cae2b5f0, type: 3}
