@@ -9,7 +9,7 @@ using UnityEngine.Playables;
 //
 //   자동 산책 : ▶ 하고 몇 초 뒤부터 집 안을 천천히 돌아다님 (T 로 켜기/끄기)
 //   W A S D   : 직접 걷게 하기 (누르는 동안은 자동 산책보다 우선)
-//   벽과 가구는 로봇과 같은 길 찾기 지도(NavMesh)로 피함
+//   직접 걷기(WASD)는 NavMesh 경계 밖으로도 이동 가능하며, 실제 콜라이더와 부딪히면 멈춤
 public class CareElder : MonoBehaviour
 {
     [Header("속도 (사람 기준 m/초, 배율은 자동)")]
@@ -75,7 +75,9 @@ public class CareElder : MonoBehaviour
             if (kb.dKey.isPressed) dir += Vector3.right;
         }
 
-        if (dir != Vector3.zero)
+        bool manualInput = dir != Vector3.zero;
+
+        if (manualInput)
         {
             manualHold = 3f;            // 손으로 움직이면 3초 동안 자동 산책 쉬기
             corners.Clear();
@@ -96,17 +98,58 @@ public class CareElder : MonoBehaviour
             Quaternion look = Quaternion.LookRotation(dir, Vector3.up);
             transform.rotation = Quaternion.RotateTowards(transform.rotation, look, turnSpeed * Time.deltaTime);
 
-            Vector3 next = transform.position + dir * walkSpeed * s * Time.deltaTime;
-            // 지도 밖(벽, 가구)으로는 못 감
-            if (!NavMesh.Raycast(transform.position, next, out NavMeshHit block, NavMesh.AllAreas) &&
-                NavMesh.SamplePosition(next, out NavMeshHit on, 0.3f * s, NavMesh.AllAreas))
-                transform.position = on.position;
+            float distance = walkSpeed * s * Time.deltaTime;
+            if (manualInput)
+            {
+                // 직접 조작은 NavMesh 경계에 묶지 않고, 물리 콜라이더 충돌만 검사합니다.
+                MoveManually(dir, distance, s);
+            }
             else
-                corners.Clear();
+            {
+                // 자동 산책은 기존처럼 NavMesh 안에서만 이동합니다.
+                Vector3 next = transform.position + dir * distance;
+                if (!NavMesh.Raycast(transform.position, next, out NavMeshHit block, NavMesh.AllAreas) &&
+                    NavMesh.SamplePosition(next, out NavMeshHit on, 0.3f * s, NavMesh.AllAreas))
+                    transform.position = on.position;
+                else
+                    corners.Clear();
+            }
         }
         PlayClip(isWalking && walkClip != null ? walkClip : idleClip);
     }
 
+    void MoveManually(Vector3 direction, float distance, float scale)
+    {
+        Collider body = GetComponent<Collider>();
+        if (body == null)
+        {
+            // Collider가 없다면 NavMesh 외부 이동은 가능하지만 장애물 충돌은 막을 수 없습니다.
+            transform.position += direction * distance;
+            return;
+        }
+
+        Bounds bounds = body.bounds;
+        float radius = Mathf.Max(bounds.extents.x, bounds.extents.z);
+        float halfSegment = Mathf.Max(0f, bounds.extents.y - radius);
+        Vector3 top = bounds.center + Vector3.up * halfSegment;
+        Vector3 bottom = bounds.center - Vector3.up * halfSegment;
+        float allowedDistance = distance;
+
+        RaycastHit[] hits = Physics.CapsuleCastAll(
+            top, bottom, radius, direction, distance, Physics.AllLayers,
+            QueryTriggerInteraction.Ignore);
+
+        foreach (RaycastHit hit in hits)
+        {
+            Transform hitTransform = hit.collider.transform;
+            if (hitTransform == transform || hitTransform.IsChildOf(transform)) continue;
+
+            // 충돌 직전에 멈춰 겹침과 떨림을 줄입니다.
+            allowedDistance = Mathf.Min(allowedDistance, Mathf.Max(0f, hit.distance - 0.02f * scale));
+        }
+
+        transform.position += direction * allowedDistance;
+    }
     Vector3 AutoDir()
     {
         if (restLeft > 0f)
@@ -156,3 +199,4 @@ public class CareElder : MonoBehaviour
         if (graph.IsValid()) graph.Destroy();
     }
 }
+
