@@ -15,8 +15,12 @@ public class CareViewCam : MonoBehaviour
 
     void Start()
     {
+        // 로봇 눈 카메라(로봇 안에 있는 카메라)는 절대 움직이면 안 됨 -> 1인칭 화면 유지
         cam = Camera.main;
-        if (cam == null) cam = FindFirstObjectByType<Camera>();
+        if (cam != null && robot != null && cam.transform.IsChildOf(robot)) cam = null;
+        if (cam == null)
+            foreach (Camera c in FindObjectsByType<Camera>(FindObjectsSortMode.None))
+                if (robot == null || !c.transform.IsChildOf(robot)) { cam = c; break; }
         if (cam != null) { origPos = cam.transform.position; origRot = cam.transform.rotation; }
     }
 

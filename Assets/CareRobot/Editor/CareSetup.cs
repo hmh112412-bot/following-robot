@@ -240,6 +240,8 @@ public static class CareSetup
             model.transform.localPosition = Vector3.zero;
             model.transform.localRotation = Quaternion.identity;
             StripScripts(model);
+            // 프리팹 안의 몸(Armature)이 옆(90도)으로 돌아가 있어서 로봇 앞(+Z)을 보게 바로잡음
+            foreach (Transform c in model.transform) c.localRotation = Quaternion.identity;
             Bounds b = BoundsOf(model);
             if (b.size.y > 0.0001f) model.transform.localScale *= robotH / b.size.y;
             b = BoundsOf(model);
