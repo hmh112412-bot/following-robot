@@ -58,7 +58,12 @@ def recv_packet(conn):
         info = json.loads(info_bytes.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         info = {}
-    frame = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+    frame = None
+    if len(jpg) > 0:                      # 빈 사진이 오면 건너뛰기 (Unity 시작/멈춤 순간)
+        try:
+            frame = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+        except cv2.error:
+            frame = None
     if frame is None:
         frame = np.zeros((480, 640, 3), np.uint8)
     return frame, info

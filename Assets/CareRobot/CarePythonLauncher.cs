@@ -46,11 +46,18 @@ public class CarePythonLauncher : MonoBehaviour
         pythonExe = Clean(pythonExe);
         scriptFolder = Clean(scriptFolder);
 
+        // PythonPaths.txt 가 없어도 자동으로 찾기 (팀원 PC 용)
+        string project = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+        if (string.IsNullOrEmpty(scriptFolder)) scriptFolder = Path.Combine(project, "care_robot");
+        if (string.IsNullOrEmpty(pythonExe)) pythonExe = FindPython(project);
+
         if (string.IsNullOrEmpty(pythonExe))
         {
-            Debug.Log("[CarePythonLauncher] PythonPaths.txt 가 없어서 Python 자동 실행은 건너뜀 (Unity 혼자 동작)");
+            Debug.LogWarning("[CarePythonLauncher] python.exe 를 못 찾아서 Python 자동 실행은 건너뜀 (Unity 혼자 동작: 따라가기/배달은 됨)\n" +
+                             "딥러닝을 쓰려면 프로젝트 폴더에 .venv 를 만들거나 (python -m venv .venv), PythonPaths.txt 첫 줄에 python.exe 경로를 적으세요");
             return;
         }
+        Debug.Log("[CarePythonLauncher] 사용할 Python: " + pythonExe + "\n스크립트 폴더: " + scriptFolder);
         if (!File.Exists(pythonExe))
         {
             Debug.LogError("[CarePythonLauncher] python.exe 를 찾을 수 없어요. Inspector 의 Python Exe 경로를 확인하세요: " + pythonExe);
@@ -103,6 +110,41 @@ public class CarePythonLauncher : MonoBehaviour
             Debug.LogError("[CarePythonLauncher] Python 실행 실패: " + e.Message);
             proc = null;
         }
+    }
+
+    // python.exe 자동 찾기: 가상환경(.venv) 우선, 없으면 설치된 Python 3.10, 마지막으로 PATH
+    static string FindPython(string project)
+    {
+        string parent = Path.GetDirectoryName(project) ?? project;
+        string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "";
+        string[] candidates =
+        {
+            Environment.GetEnvironmentVariable("CARE_PYTHON") ?? "",
+            Path.Combine(project, ".venv", "Scripts", "python.exe"),
+            Path.Combine(project, "venv", "Scripts", "python.exe"),
+            Path.Combine(project, "care_robot", ".venv", "Scripts", "python.exe"),
+            Path.Combine(parent, ".venv", "Scripts", "python.exe"),
+            Path.Combine(parent, "object_tracking", ".venv", "Scripts", "python.exe"),
+            Path.Combine(local, "Programs", "Python", "Python310", "python.exe"),
+            Path.Combine(local, "Python", "pythoncore-3.10-64", "python.exe"),
+            @"C:\Python310\python.exe",
+        };
+        foreach (string c in candidates)
+            if (!string.IsNullOrEmpty(c) && File.Exists(c)) return c;
+
+        // PATH 에 있는 python.exe (윈도우 스토어 가짜 python 은 제외)
+        string path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (string dir in path.Split(';'))
+        {
+            if (string.IsNullOrWhiteSpace(dir) || dir.Contains("WindowsApps")) continue;
+            try
+            {
+                string c = Path.Combine(dir.Trim(), "python.exe");
+                if (File.Exists(c)) return c;
+            }
+            catch (Exception) { }
+        }
+        return "";
     }
 
     // Python 이 출력한 글자를 Unity Console 에 보여 주기 (Debug.Log 는 메인 스레드에서)

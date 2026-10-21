@@ -126,6 +126,7 @@ public class CareLink : MonoBehaviour
         tex.Apply();
         RenderTexture.active = prev;
         byte[] jpg = tex.EncodeToJPG(jpgQuality);
+        if (jpg == null || jpg.Length == 0) return;   // 빈 사진은 보내지 않음
 
         string info = "{\"width\":" + width + ",\"height\":" + height +
                       ",\"vfov\":" + eye.fieldOfView.ToString(System.Globalization.CultureInfo.InvariantCulture) +
