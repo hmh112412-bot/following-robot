@@ -1,9 +1,8 @@
 # 약통, 물컵 인식 모델 학습 (YOLO)
 #
 # 1) Unity 에서 ▶ -> K 키 -> Unity 프로젝트 폴더/Dataset 에 사진 + 정답이 만들어짐
-# 2) 이 파일 실행:
-#      python care_train.py "C:\...\Unity프로젝트\Dataset\data.yaml"
-#    (경로를 안 주면 아래 DEFAULT_DATA 사용)
+# 2) 프로젝트의 care_robot 폴더에서 python care_train.py 실행
+#    (경로를 안 주면 같은 프로젝트의 Dataset/data.yaml 사용)
 # 3) 끝나면 models/care_items.pt 가 생기고, 다음 ▶ 부터 로봇이 이 모델로 물건을 찾음
 #
 # CPU 로 학습하면 오래 걸려요 (사진 600장, 30번 반복 = 30분~1시간+).
@@ -16,7 +15,7 @@ import sys
 from ultralytics import YOLO
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_DATA = r"C:\unity_projects\team-unity\Dataset\data.yaml"   # 자기 경로로 바꿔도 됨
+DEFAULT_DATA = os.path.abspath(os.path.join(HERE, "..", "Dataset", "data.yaml"))
 
 EPOCHS = 30        # 반복 횟수 (많을수록 정확, 오래 걸림)
 IMGSZ = 640        # 사진 크기 (416 으로 줄이면 빨라짐)
@@ -27,10 +26,10 @@ def main():
     data = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_DATA
     if not os.path.exists(data):
         print("data.yaml 을 찾을 수 없어요:", data)
-        print('사용법: python care_train.py "C:\\...\\Dataset\\data.yaml"')
+        print('사용법: python care_train.py "Dataset/data.yaml 경로"')
         return
 
-    model = YOLO("yolov8n.pt")     # 미리 학습된 작은 YOLO 에서 시작 (전이 학습)
+    model = YOLO(os.path.join(HERE, "yolov8n.pt"))  # 프로젝트에 들어 있는 모델에서 시작
     model.train(data=data, epochs=EPOCHS, imgsz=IMGSZ, batch=BATCH,
                 project=os.path.join(HERE, "runs"), name="care_items", exist_ok=True)
 

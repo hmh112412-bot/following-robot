@@ -153,10 +153,9 @@ public class CareDataset : MonoBehaviour
             if (saved % 5 == 0) yield return null;    // 화면이 멈추지 않게 조금씩
         }
 
-        // data.yaml (YOLO 학습 설정 파일)
+        // data.yaml (YOLO 학습 설정 파일). YAML 파일이 있는 Dataset 폴더를 기준으로 찾는다.
         var yaml = new List<string>
         {
-            "path: " + root.Replace("\\", "/"),
             "train: images/train",
             "val: images/val",
             "names:"

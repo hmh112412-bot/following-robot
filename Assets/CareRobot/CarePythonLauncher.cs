@@ -10,13 +10,12 @@ using Debug = UnityEngine.Debug;
 // Python 이 출력하는 글자(print)는 Unity Console 에 "[Python] ..." 으로 보여 준다.
 // 그래서 터미널이나 검은 창을 따로 볼 필요가 없음.
 //
-// 처음 한 번만 Inspector 에 두 칸을 채우면 됨
-//   Python Exe    : cctv 환경의 python.exe 전체 경로
-//                   (Anaconda Prompt 에서  conda activate cctv  ->  where python  첫 줄)
-//   Script Folder : care_helper.py 가 들어 있는 care_robot 폴더 전체 경로
+// 다른 컴퓨터에서는 프로젝트 루트의 setup-python.ps1 을 한 번 실행한다.
+// PythonPaths.txt 의 상대 경로는 Unity 프로젝트 폴더(Assets 옆)를 기준으로 해석한다.
+// 개인 경로가 필요하면 Git 에 올리지 않는 PythonPaths.local.txt 에 적는다.
 public class CarePythonLauncher : MonoBehaviour
 {
-    [Header(".venv 안의 python.exe (보통은 비워 두고 PythonPaths.txt 사용)")]
+    [Header("Python 실행 파일 (보통은 비워 두고 PythonPaths.txt 사용)")]
     public string pythonExe = "";
 
     [Header("care_helper.py 가 있는 폴더 (care_robot 폴더)")]
@@ -39,21 +38,20 @@ public class CarePythonLauncher : MonoBehaviour
     {
         if (!autoStart) return;
 
-        // 내 컴퓨터 전용 경로 파일이 있으면 그걸 우선 사용 (팀원마다 경로가 달라서)
-        ReadLocalPaths();
+        string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+        ReadLocalPaths(projectRoot);
 
-        // 복사해 붙일 때 같이 들어온 따옴표("), 공백, 줄바꿈 지우기
-        pythonExe = Clean(pythonExe);
-        scriptFolder = Clean(scriptFolder);
-
+        // 상대 경로는 Unity 프로젝트 폴더를 기준으로 해석한다.
+        pythonExe = ResolveProjectPath(pythonExe, projectRoot);
+        scriptFolder = ResolveProjectPath(scriptFolder, projectRoot);
         if (string.IsNullOrEmpty(pythonExe))
-        {
-            Debug.Log("[CarePythonLauncher] PythonPaths.txt 가 없어서 Python 자동 실행은 건너뜀 (Unity 혼자 동작)");
-            return;
-        }
+            pythonExe = Path.Combine(projectRoot, "care_robot", ".venv", "Scripts", "python.exe");
+        if (string.IsNullOrEmpty(scriptFolder))
+            scriptFolder = Path.Combine(projectRoot, "care_robot");
+
         if (!File.Exists(pythonExe))
         {
-            Debug.LogError("[CarePythonLauncher] python.exe 를 찾을 수 없어요. Inspector 의 Python Exe 경로를 확인하세요: " + pythonExe);
+            Debug.LogError("[CarePythonLauncher] python.exe 를 찾을 수 없어요. 프로젝트 루트의 setup-python.ps1 을 실행하거나 PythonPaths.local.txt 경로를 확인하세요: " + pythonExe);
             return;
         }
         string script = Path.Combine(scriptFolder, scriptName);
@@ -130,13 +128,16 @@ public class CarePythonLauncher : MonoBehaviour
     }
 
     // 프로젝트 폴더(Assets 옆)의 PythonPaths.txt 읽기
-    //   첫 번째 줄 : python.exe 경로
-    //   두 번째 줄 : care_robot 폴더 경로
+    //   첫 번째 줄 : python.exe 경로 (상대 경로 또는 절대 경로)
+    //   두 번째 줄 : care_robot 폴더 경로 (상대 경로 또는 절대 경로)
     //   (# 으로 시작하는 줄과 빈 줄은 무시)
-    // 이 파일은 .gitignore 에 넣어서 GitHub 에 안 올림 -> 팀원끼리 경로가 달라도 씬 파일이 안 바뀜
-    void ReadLocalPaths()
+    // PythonPaths.local.txt 가 있으면 이 컴퓨터의 설정을 우선 사용한다.
+    void ReadLocalPaths(string projectRoot)
     {
-        string file = Path.Combine(Application.dataPath, "..", "PythonPaths.txt");
+        string localFile = Path.Combine(projectRoot, "PythonPaths.local.txt");
+        string file = File.Exists(localFile)
+            ? localFile
+            : Path.Combine(projectRoot, "PythonPaths.txt");
         if (!File.Exists(file)) return;
 
         var lines = new System.Collections.Generic.List<string>();
@@ -148,7 +149,14 @@ public class CarePythonLauncher : MonoBehaviour
         }
         if (lines.Count >= 1) pythonExe = lines[0];
         if (lines.Count >= 2) scriptFolder = lines[1];
-        Debug.Log("[CarePythonLauncher] PythonPaths.txt 의 경로를 사용합니다");
+        Debug.Log("[CarePythonLauncher] " + Path.GetFileName(file) + " 의 경로를 사용합니다");
+    }
+
+    static string ResolveProjectPath(string path, string projectRoot)
+    {
+        path = Clean(path);
+        if (string.IsNullOrEmpty(path)) return "";
+        return Path.IsPathRooted(path) ? path : Path.GetFullPath(Path.Combine(projectRoot, path));
     }
 
     // 경로 앞뒤의 따옴표, 공백, 줄바꿈 지우기 ("C:\a\b" -> C:\a\b)

@@ -109,3 +109,11 @@ InitTestScene*.unity*
 /[Aa]ssets/[Ss]ceneDependencyCache*
 
 /Git/
+
+# Python runtime and per-computer settings
+/care_robot/.venv/
+/care_robot/__pycache__/
+/care_robot/fall_logs/
+/care_robot/runs/
+/care_robot/models/elder_face.npy
+/PythonPaths.local.txt

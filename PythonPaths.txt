@@ -1,0 +1,4 @@
+# Paths relative to this Unity project folder (next to Assets).
+# Run setup-python.ps1 once on each Windows computer before pressing Play.
+care_robot/.venv/Scripts/python.exe
+care_robot
