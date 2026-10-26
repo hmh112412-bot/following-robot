@@ -1,0 +1,14 @@
+# Python 3.10
+#
+# torch 는 먼저 따로 설치 (CPU 버전):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# 그다음:
+#   pip install -r requirements.txt
+
+ultralytics          # YOLO (물건 학습, 사람 추적, 손짓 포즈)
+opencv-python>=4.8   # 얼굴 인식 (YuNet, SFace)
+numpy
+lap>=0.5.12          # 사람 추적(ByteTrack)
+faster-whisper       # 음성 인식
+sounddevice          # 마이크
+sentence-transformers # 낙상 후 대답 3분류 (한국어 문장 의미 모델, 없으면 단어로만 분류)
