@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using UnityEngine;
+using Debug = UnityEngine.Debug;
+
+// ▶ 를 누르면 Python(care_helper.py)을 자동으로 켜고, ■ 를 누르면 같이 끈다.
+// Python 이 출력하는 글자(print)는 Unity Console 에 "[Python] ..." 으로 보여 준다.
+// 그래서 터미널이나 검은 창을 따로 볼 필요가 없음.
+//
+// 다른 컴퓨터에서는 프로젝트 루트의 setup-python.ps1 을 한 번 실행한다.
+// PythonPaths.txt 의 상대 경로는 Unity 프로젝트 폴더(Assets 옆)를 기준으로 해석한다.
+// 개인 경로가 필요하면 Git 에 올리지 않는 PythonPaths.local.txt 에 적는다.
+public class CarePythonLauncher : MonoBehaviour
+{
+    [Header("Python 실행 파일 (보통은 비워 두고 PythonPaths.txt 사용)")]
+    public string pythonExe = "";
+
+    [Header("care_helper.py 가 있는 폴더 (care_robot 폴더)")]
+    public string scriptFolder = "";
+
+    [Header("실행할 파일")]
+    public string scriptName = "care_helper.py";
+
+    [Header("이 칸을 끄면 자동 실행 안 함 (터미널에서 직접 켤 때)")]
+    public bool autoStart = true;
+
+    Process proc;
+    bool exitReported;
+
+    // Python 이 출력한 글자를 잠깐 담아 두는 곳 (다른 스레드에서 들어오므로 안전한 큐 사용)
+    readonly ConcurrentQueue<string> outLines = new ConcurrentQueue<string>();
+    readonly ConcurrentQueue<string> errLines = new ConcurrentQueue<string>();
+
+    void Start()
+    {
+        if (!autoStart) return;
+
+        string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+        ReadLocalPaths(projectRoot);
+
+        // 상대 경로는 Unity 프로젝트 폴더를 기준으로 해석한다.
+        pythonExe = ResolveProjectPath(pythonExe, projectRoot);
+        scriptFolder = ResolveProjectPath(scriptFolder, projectRoot);
+        if (string.IsNullOrEmpty(pythonExe))
+            pythonExe = Path.Combine(projectRoot, "care_robot", ".venv", "Scripts", "python.exe");
+        if (string.IsNullOrEmpty(scriptFolder))
+            scriptFolder = Path.Combine(projectRoot, "care_robot");
+
+        if (!File.Exists(pythonExe))
+        {
+            Debug.LogError("[CarePythonLauncher] python.exe 를 찾을 수 없어요. 프로젝트 루트의 setup-python.ps1 을 실행하거나 PythonPaths.local.txt 경로를 확인하세요: " + pythonExe);
+            return;
+        }
+        string script = Path.Combine(scriptFolder, scriptName);
+        if (!File.Exists(script))
+        {
+            Debug.LogError("[CarePythonLauncher] " + scriptName + " 을(를) 찾을 수 없어요. Script Folder 경로를 확인하세요: " + script);
+            return;
+        }
+
+        try
+        {
+            var info = new ProcessStartInfo
+            {
+                FileName = pythonExe,
+                Arguments = "-u \"" + script + "\"",     // -u : 출력이 바로바로 나오게
+                WorkingDirectory = scriptFolder,          // 그래야 import command_box 등이 됨
+                UseShellExecute = false,
+                CreateNoWindow = true,                    // 창은 안 띄우고
+                RedirectStandardOutput = true,            // 출력은 Unity 로 가져옴
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
+
+            // conda activate 를 안 해도 되도록, 환경 안의 필요한 폴더를 PATH 에 넣어 줌
+            string envDir = Path.GetDirectoryName(pythonExe);
+            string extra = string.Join(";",
+                envDir,
+                Path.Combine(envDir, "Library", "mingw-w64", "bin"),
+                Path.Combine(envDir, "Library", "usr", "bin"),
+                Path.Combine(envDir, "Library", "bin"),
+                Path.Combine(envDir, "Scripts"));
+            info.EnvironmentVariables["PATH"] = extra + ";" + Environment.GetEnvironmentVariable("PATH");
+            info.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";   // 한글 깨짐 방지
+
+            proc = new Process { StartInfo = info };
+            proc.OutputDataReceived += (s, e) => { if (e.Data != null) outLines.Enqueue(e.Data); };
+            proc.ErrorDataReceived += (s, e) => { if (e.Data != null) errLines.Enqueue(e.Data); };
+            proc.Start();
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
+
+            Debug.Log("[CarePythonLauncher] Python 자동 실행: " + scriptName + "  (Python 출력은 Console 에 [Python] 으로 나옴)");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[CarePythonLauncher] Python 실행 실패: " + e.Message);
+            proc = null;
+        }
+    }
+
+    // Python 이 출력한 글자를 Unity Console 에 보여 주기 (Debug.Log 는 메인 스레드에서)
+    void Update()
+    {
+        while (outLines.TryDequeue(out string line))
+            Debug.Log("[Python] " + line);
+
+        // 에러 출력: 경고/진행 표시도 여기로 오므로 노란색으로
+        while (errLines.TryDequeue(out string err))
+            Debug.LogWarning("[Python] " + err);
+
+        // Python 이 혼자 꺼졌으면 한 번 알려 주기
+        if (proc != null && !exitReported)
+        {
+            bool exited;
+            try { exited = proc.HasExited; } catch { exited = false; }
+            if (exited)
+            {
+                exitReported = true;
+                Debug.LogError("[CarePythonLauncher] Python 이 꺼졌어요 (종료 코드 " + proc.ExitCode +
+                               "). 바로 위 [Python] 줄에 이유가 있어요");
+            }
+        }
+    }
+
+    // 프로젝트 폴더(Assets 옆)의 PythonPaths.txt 읽기
+    //   첫 번째 줄 : python.exe 경로 (상대 경로 또는 절대 경로)
+    //   두 번째 줄 : care_robot 폴더 경로 (상대 경로 또는 절대 경로)
+    //   (# 으로 시작하는 줄과 빈 줄은 무시)
+    // PythonPaths.local.txt 가 있으면 이 컴퓨터의 설정을 우선 사용한다.
+    void ReadLocalPaths(string projectRoot)
+    {
+        string localFile = Path.Combine(projectRoot, "PythonPaths.local.txt");
+        string file = File.Exists(localFile)
+            ? localFile
+            : Path.Combine(projectRoot, "PythonPaths.txt");
+        if (!File.Exists(file)) return;
+
+        var lines = new System.Collections.Generic.List<string>();
+        foreach (string raw in File.ReadAllLines(file))
+        {
+            string s = raw.Trim();
+            if (s.Length == 0 || s.StartsWith("#")) continue;
+            lines.Add(s);
+        }
+        if (lines.Count >= 1) pythonExe = lines[0];
+        if (lines.Count >= 2) scriptFolder = lines[1];
+        Debug.Log("[CarePythonLauncher] " + Path.GetFileName(file) + " 의 경로를 사용합니다");
+    }
+
+    static string ResolveProjectPath(string path, string projectRoot)
+    {
+        path = Clean(path);
+        if (string.IsNullOrEmpty(path)) return "";
+        return Path.IsPathRooted(path) ? path : Path.GetFullPath(Path.Combine(projectRoot, path));
+    }
+
+    // 경로 앞뒤의 따옴표, 공백, 줄바꿈 지우기 ("C:\a\b" -> C:\a\b)
+    static string Clean(string path)
+    {
+        if (path == null) return "";
+        return path.Replace("\r", "").Replace("\n", "").Replace("\t", "").Trim().Trim('"').Trim();
+    }
+
+    // ■ 를 누르면 Python 도 끄기 (웹캠, 마이크도 같이 꺼짐)
+    void OnDestroy()
+    {
+        try
+        {
+            if (proc != null && !proc.HasExited)
+            {
+                proc.Kill();
+                Debug.Log("[CarePythonLauncher] Python 종료");
+            }
+        }
+        catch (Exception) { }
+        proc = null;
+    }
+}
