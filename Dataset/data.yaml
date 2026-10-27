@@ -1,0 +1,6 @@
+path: C:/Users/uhyon/dev/following-robot/Dataset
+train: images/train
+val: images/val
+names:
+  0: medicine
+  1: cup
