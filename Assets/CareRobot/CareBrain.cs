@@ -636,7 +636,7 @@ public class CareBrain : MonoBehaviour
     void DrawEye()
     {
         if (link == null || link.EyeTexture == null) return;
-        float w = 400f, h = 300f;
+        float w = 600f, h = 450f;
         Rect r = new Rect(Screen.width - w - 10f, Screen.height - h - 10f, w, h);
         GUI.DrawTexture(r, link.EyeTexture);
         if (link.Reply == null || !link.Connected) return;
