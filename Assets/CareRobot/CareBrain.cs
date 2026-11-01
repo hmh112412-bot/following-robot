@@ -11,6 +11,8 @@ using UnityEngine.InputSystem;
 //                          (Python 이 꺼져 있으면 위치 정보로 따라감)
 //   약 시간(가상 시계)  -> 약통 + 물컵을 어르신께
 //   음성 / 손짓 요청    -> Python 이 알아들은 요청 실행
+//   화장실             -> 어르신이 화장실에 계시면 따라 들어가지 않고 문 앞에서 문을 등지고 대기
+//                          (시간 재기와 안부 묻기는 Python bathroom_monitor.py + CareBathWatch)
 //   길 찾기            -> NavMesh 로 벽과 가구를 피해 이동
 //   크기               -> 집 단위가 커서 모든 거리/속도에 worldScale 을 곱함
 //
@@ -43,7 +45,13 @@ public class CareBrain : MonoBehaviour
     public float itemReach = 1.1f;
     public float elderStop = 1.1f;
     public float followDistance = 1.6f;
+    public float backOffMargin = 0.5f;     // followDistance 보다 이만큼 더 가까우면 뒤로 물러남
+    public float backOffSpeed = 0.6f;      // 물러나는 속도 (m/초)
     public float personHeight = 1.7f;
+
+    [Header("고개 숙이기 (로봇 눈 카메라)")]
+    public float maxTilt = 35f;            // 가장 많이 숙이는 각도 (도). 0 = 정면
+    public float tiltSpeed = 60f;          // 숙이거나 드는 속도 (도/초)
 
     [Header("가상 시계 (실제 1초 = 가상 1분)")]
     public float startHour = 8.8f;
@@ -76,6 +84,13 @@ public class CareBrain : MonoBehaviour
     int lastReplyCount = -1;
     int lastRequestId;
     string lastRequestText = "";
+
+    float[] trackBox;                 // 따라가는 사람 네모 (마지막으로 받은 것)
+    float trackBoxTime = -99f;
+    float tiltBoxTime = -99f;
+    float tilt, tiltTarget;
+    Quaternion eyeBaseRot;
+    bool eyeBaseSet;
 
     const int W = 640, H = 480;
 
@@ -130,6 +145,7 @@ public class CareBrain : MonoBehaviour
         ReadPythonRequest();
         UpdateClock();
         AutoFace();
+        UpdateHeadTilt();
 
         if (dataset != null && dataset.Collecting)
         {
@@ -148,7 +164,8 @@ public class CareBrain : MonoBehaviour
             case "GO_ELDER": GoElder(); break;
             default:
                 state = "IDLE";
-                if (followMode) Follow(); else Stop();
+                if (followMode && BathHold) DoorWait();
+                else if (followMode) Follow(); else Stop();
                 break;
         }
     }
@@ -206,7 +223,7 @@ public class CareBrain : MonoBehaviour
         lastRequestText = who + ": " + q.type + (string.IsNullOrEmpty(q.item) ? "" : " " + q.item);
     }
 
-    void SetFollow(bool on)
+    public void SetFollow(bool on)     // G 키, CareFall 자동 만들기(N 키)
     {
         followMode = on;
         message = on ? "어르신 따라다니기 시작" : "따라다니기 멈춤";
@@ -356,6 +373,13 @@ public class CareBrain : MonoBehaviour
     void GoElder()
     {
         if (elder == null) { message = "어르신이 지정되지 않았어요"; Go("IDLE"); return; }
+        if (BathHold)
+        {
+            DoorWait();
+            message = "어르신이 화장실에 계세요. 나오시면 전해 드릴게요 (" + picker.HeldNames + ")";
+            stateTimer = 0f;
+            return;
+        }
         Vector3 c = elder.GetBounds().center;
         float d = Flat(c - transform.position).magnitude;
         if (d <= elderStop * S || (Arrived() && stateTimer > 1f && d <= (elderStop + 1.0f) * S))
@@ -382,6 +406,8 @@ public class CareBrain : MonoBehaviour
             CareLink.PyTarget t = link.Reply.target;
             if (t != null && t.found && t.box != null && t.box.Length == 4 && NewReply())
             {
+                trackBox = t.box;
+                trackBoxTime = Time.time;
                 Vector3 p = GroundPointFromBox(t.box);
                 // 사진 한 장으로 잰 거리는 흔들리기 쉬워서 부드럽게 + 터무니없는 값은 버림
                 Vector3 truth = elder != null ? elder.GetBounds().center : p;
@@ -435,8 +461,89 @@ public class CareBrain : MonoBehaviour
         else
         {
             Stop();
-            TurnTowards(elder != null ? elder.GetBounds().center : lastTargetPoint);
-            message = "곁에서 대기 " + (dist / S).ToString("0.0") + "m [" + followSource + "]";
+            Vector3 face = elder != null ? elder.GetBounds().center : lastTargetPoint;
+            TurnTowards(face);
+            // 너무 가까우면 어르신을 본 채로 뒤로 물러남 (넘어지면 화면 아래로 벗어나 낙상을 못 봄)
+            // 가까우면 사람 네모가 화면 위아래로 잘려 사진으로 잰 거리가 틀리므로 실제 위치로 잼
+            Vector3 away = Flat(transform.position - face);
+            if (away.magnitude < (followDistance - backOffMargin) * S && agent != null && agent.enabled)
+            {
+                agent.Move(away.normalized * backOffSpeed * S * Time.deltaTime);
+                message = "뒤로 물러나는 중 " + (away.magnitude / S).ToString("0.0") + "m [" + followSource + "]";
+            }
+            else
+                message = "곁에서 대기 " + (dist / S).ToString("0.0") + "m [" + followSource + "]";
+        }
+    }
+
+    // ---------------- 고개 숙이기 ----------------
+    // 카메라가 정면(바닥에서 약 1m 높이, 세로 화각 60도)만 보면 바닥은 1.8m 보다 먼 곳만 보임
+    // -> 어르신이 로봇 앞 1~1.5m 에 쓰러지면 몸이 화면 아래로 잘려 낙상을 못 봄 (fall_logs 기록에서 확인)
+    // 따라가는 사람이 화면 아래쪽으로 내려가면 고개를 숙이고, 다시 일어서서 머리가 잘리면 고개를 듦
+    // 서 있을 때는 정면 그대로 (얼굴 인식용). 따라가기가 아니면 정면으로 돌아옴
+    void UpdateHeadTilt()
+    {
+        if (eye == null) return;
+        if (!eyeBaseSet)
+        {
+            eyeBaseRot = eye.transform.localRotation;
+            eyeBaseSet = true;
+        }
+        bool tracking = followMode && state == "IDLE" && !(dataset != null && dataset.Collecting) &&
+                        trackBox != null && Time.time - trackBoxTime < 2f;
+        if (!tracking)
+            tiltTarget = 0f;
+        else if (trackBoxTime != tiltBoxTime)       // 새 사진의 네모가 왔을 때만 (같은 네모로 여러 번 움직이지 않게)
+        {
+            tiltBoxTime = trackBoxTime;
+            float y1 = trackBox[1], y2 = trackBox[3];
+            bool topCut = y1 <= 4f, bottomCut = y2 >= H - 4f;
+            float err;                               // 화면 세로 길이 기준, + 면 숙여야 함
+            if (topCut && bottomCut) err = 0f;       // 너무 가까움 (위아래 다 잘림): 그대로
+            else if (bottomCut) err = y1 > H * 0.25f ? 0.25f : 0f;   // 몸이 낮은데 아래가 잘림 -> 숙임. 서 있으면 발만 잘린 것
+            else if (topCut) err = -0.25f;           // 머리가 잘림 -> 듦
+            else err = ((y1 + y2) * 0.5f - H * 0.5f) / H;            // 사람 가운데를 화면 가운데로
+            if (Mathf.Abs(err) > 0.08f)
+                tiltTarget = Mathf.Clamp(tiltTarget + 0.4f * err * eye.fieldOfView, 0f, maxTilt);
+        }
+        tilt = Mathf.MoveTowards(tilt, tiltTarget, tiltSpeed * Time.deltaTime);
+        eye.transform.localRotation = eyeBaseRot * Quaternion.Euler(tilt, 0f, 0f);
+    }
+
+    // ---------------- 화장실 문 앞 대기 ----------------
+    // 어르신이 화장실 영역 안이거나 Python 이 화장실 대기 중이면 따라 들어가지 않음
+    bool BathHold
+    {
+        get
+        {
+            CareBathroom zone = CareBathroom.Instance;
+            if (zone != null && elder != null && zone.Contains(elder.GetBounds().center)) return true;
+            CareLink.PyBath b = link != null && link.Connected && link.Reply != null ? link.Reply.bath : null;
+            return b != null && (b.state == "door_wait" || b.state == "check" || b.state == "alert");
+        }
+    }
+
+    void DoorWait()
+    {
+        CareBathroom zone = CareBathroom.Instance;
+        if (zone == null)
+        {
+            Stop();
+            message = "화장실 대기 (영역이 없어 제자리에서)";
+            return;
+        }
+        Vector3 p = CareNav.Nearest(zone.DoorPoint);
+        float d = Flat(p - transform.position).magnitude;
+        if (d > 0.35f * S && !(Arrived() && d < 1.0f * S && (lastDest - p).sqrMagnitude < 0.09f * S * S))
+        {
+            MoveTo(p);
+            message = "화장실 문 앞으로 가는 중 " + (d / S).ToString("0.0") + "m";
+        }
+        else
+        {
+            Stop();
+            TurnTowards(zone.LookAwayPoint);       // 화장실 안을 보지 않게 문을 등짐
+            message = "화장실 문 앞에서 대기 (문을 등지고 소리만 들어요)";
         }
     }
 

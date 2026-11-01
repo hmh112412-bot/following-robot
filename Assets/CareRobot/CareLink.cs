@@ -7,6 +7,7 @@ using UnityEngine;
 // 로봇 눈(카메라) 사진을 Python 딥러닝 쪽으로 보내고, 인식 결과를 받아 온다.
 //
 // 보내기: [정보 크기 4바이트] + [정보(JSON)] + [사진 크기 4바이트] + [사진(JPG)]
+//         + 깊이를 켰으면 [깊이 크기 4바이트] + [깊이(float16, CareDepth)]  (정보에 "depth" 가 있을 때만)
 // 받기  : [답 크기 4바이트] + [답(JSON)]
 //
 // Python 이 없어도 Unity 는 그대로 돌아감 (그때는 Unity 가 아는 위치 정보로 움직임)
@@ -29,8 +30,33 @@ public class CareLink : MonoBehaviour
     [Serializable] public class PyItem { public string name; public float[] box; public float conf; }
     [Serializable] public class PyPerson { public int id; public float[] box; public bool elder; public float sim; }
     [Serializable] public class PyTarget { public bool found; public float[] box; public int id; public string by; }
-    [Serializable] public class PyStatus { public string items; public string face; public string person; public string voice; public string gesture; }
+    [Serializable] public class PyStatus { public string items; public string face; public string person; public string voice; public string gesture; public string fall; public string bath; }
     [Serializable] public class PyRequest { public int id; public string type; public string item; public string source; }
+    [Serializable]
+    public class PyFall         // 낙상 대응 (Python fall_monitor.py)
+    {
+        public string state;    // watch / countdown / alert
+        public float remain;    // 카운트 남은 초
+        public int eventId;
+        public string reason;
+        public string heard;    // 들은 대답
+        public string heardClass;
+        public string heardBy;
+        public string posture;  // 지금 자세 (upright / mid / low + 몸통 기울기)
+        public string note;
+    }
+    [Serializable]
+    public class PyBath         // 화장실 안전 대기 (Python bathroom_monitor.py)
+    {
+        public string state;    // follow / door_wait / check / alert
+        public float remain;    // 묻기까지 또는 대답 기다림 남은 초
+        public int askId;       // 물을 때마다 1 증가
+        public string ask;      // 묻는 말
+        public string reason;
+        public string heard;    // 들은 대답
+        public string heardClass;
+        public string heardBy;
+    }
     [Serializable]
     public class PyReply
     {
@@ -40,6 +66,8 @@ public class CareLink : MonoBehaviour
         public PyStatus status;
         public PyRequest request;   // 음성, 손짓 요청 (없으면 비어 있음)
         public string cam;          // 손짓 웹캠 작은 사진 (JPG 를 글자로 바꾼 것)
+        public PyFall fall;         // 낙상 대응 상태
+        public PyBath bath;         // 화장실 안전 대기 상태
     }
 
     // ---------------- 다른 스크립트가 읽는 값 ----------------
@@ -54,12 +82,19 @@ public class CareLink : MonoBehaviour
     public void RequestRegisterFace() { registerCount++; }   // E
     public void RequestListen() { listenCount++; }           // V
     public bool GestureOn { get; set; }                       // H
+    public void SimulateReply(string text) { sayText = text ?? ""; sayCount++; }   // 7 8 9 (말한 것처럼)
+    public void RequestFallTest() { fallTestCount++; }        // B
+    public void RequestFallReset() { fallResetCount++; }      // X (화장실 경보도 함께 해제)
+    public bool InBath { get; set; }                          // 어르신이 화장실 영역 안 (CareBathWatch 가 채움)
+    public bool BathTest { get; set; }                        // J (위치와 상관없이 화장실에 들어간 것처럼)
 
     RenderTexture rt;
     Texture2D tex;
     float timer;
     float lastReplyTime = -99f;
     int registerCount, listenCount;
+    int sayCount, fallTestCount, fallResetCount;
+    string sayText = "";
     int seenNetCount;
 
     Thread netThread;
@@ -69,7 +104,19 @@ public class CareLink : MonoBehaviour
     TcpClient client;
     NetworkStream stream;
     bool warned;
-    byte[] pendingJpg, pendingInfo;
+    byte[] pendingJpg, pendingInfo, pendingDepth;
+    CareDepth depth;
+    CareFall fallTest;
+
+    // CareDepth 가 LateUpdate 에서 물음: 다음 Update 에 사진을 보낼 차례인가 (그때 깊이를 미리 재 둠)
+    public bool DepthDue
+    {
+        get
+        {
+            lock (lockObj) { if (pendingJpg != null) return false; }
+            return eye != null && timer + Time.deltaTime >= sendInterval;
+        }
+    }
     readonly object lockObj = new object();
 
     void Start()
@@ -126,17 +173,34 @@ public class CareLink : MonoBehaviour
         tex.Apply();
         RenderTexture.active = prev;
         byte[] jpg = tex.EncodeToJPG(jpgQuality);
+        if (jpg == null || jpg.Length == 0) return;   // 빈 사진은 보내지 않음
+
+        // 깊이 영상 (낙상 감지가 바닥에서 몇 m 인지 볼 때 씀)
+        if (depth == null) depth = GetComponent<CareDepth>();
+        if (fallTest == null) fallTest = FindAnyObjectByType<CareFall>();
+        string depthInfo = null;
+        byte[] depthBytes = depth != null && depth.isActiveAndEnabled ? depth.Capture(eye, out depthInfo) : null;
 
         string info = "{\"width\":" + width + ",\"height\":" + height +
                       ",\"vfov\":" + eye.fieldOfView.ToString(System.Globalization.CultureInfo.InvariantCulture) +
                       ",\"register\":" + registerCount +
                       ",\"listen\":" + listenCount +
-                      ",\"gesture\":" + (GestureOn ? "true" : "false") + "}";
+                      ",\"sayId\":" + sayCount +
+                      ",\"say\":\"" + sayText.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"" +
+                      ",\"fallTest\":" + fallTestCount +
+                      ",\"fallReset\":" + fallResetCount +
+                      ",\"inBath\":" + (InBath ? "true" : "false") +
+                      ",\"bathTest\":" + (BathTest ? "true" : "false") +
+                      ",\"gesture\":" + (GestureOn ? "true" : "false") +
+                      ",\"elderPose\":\"" + (fallTest != null ? fallTest.PoseName : "") + "\"" +
+                      ",\"elderMotion\":\"" + (fallTest != null ? fallTest.MotionName : "") + "\"" +
+                      (depthBytes != null ? ",\"depth\":" + depthInfo : "") + "}";
 
         lock (lockObj)
         {
             pendingJpg = jpg;
             pendingInfo = Encoding.UTF8.GetBytes(info);
+            pendingDepth = depthBytes;
         }
     }
 
@@ -169,12 +233,13 @@ public class CareLink : MonoBehaviour
                     Debug.Log("[CareLink] Python 연결 성공");
                 }
 
-                byte[] jpg, info;
-                lock (lockObj) { jpg = pendingJpg; info = pendingInfo; }
+                byte[] jpg, info, dep;
+                lock (lockObj) { jpg = pendingJpg; info = pendingInfo; dep = pendingDepth; }
                 if (jpg == null) { Thread.Sleep(5); continue; }
 
                 WriteBlock(info);
                 WriteBlock(jpg);
+                if (dep != null) WriteBlock(dep);
                 string reply = Encoding.UTF8.GetString(ReadBlock());
 
                 lock (lockObj)
@@ -182,6 +247,7 @@ public class CareLink : MonoBehaviour
                     netReply = reply;
                     pendingJpg = null;
                     pendingInfo = null;
+                    pendingDepth = null;
                 }
                 netReplyCount++;
             }
@@ -193,7 +259,7 @@ public class CareLink : MonoBehaviour
                     warned = true;
                 }
                 CloseConnection();
-                lock (lockObj) { pendingJpg = null; pendingInfo = null; }
+                lock (lockObj) { pendingJpg = null; pendingInfo = null; pendingDepth = null; }
                 Thread.Sleep(1000);
             }
         }
