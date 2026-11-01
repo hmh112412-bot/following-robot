@@ -1,2 +1,0 @@
-C:\Users\user1\dev\following-robot\care_robot\.venv\Scripts\python.exe
-C:\Users\user1\dev\following-robot\care_robot

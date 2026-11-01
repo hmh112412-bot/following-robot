@@ -193,6 +193,7 @@ public class CareLink : MonoBehaviour
                       ",\"bathTest\":" + (BathTest ? "true" : "false") +
                       ",\"gesture\":" + (GestureOn ? "true" : "false") +
                       ",\"elderPose\":\"" + (fallTest != null ? fallTest.PoseName : "") + "\"" +
+                      ",\"elderMotion\":\"" + (fallTest != null ? fallTest.MotionName : "") + "\"" +
                       (depthBytes != null ? ",\"depth\":" + depthInfo : "") + "}";
 
         lock (lockObj)

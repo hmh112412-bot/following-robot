@@ -205,16 +205,17 @@ fixed = lambda t: Cam([0, 1.0, -3.0])
 moving = lambda t: Cam([0.4 * math.sin(t * 2), 1.0, -3.0 + 0.3 * t], yaw=8 * math.sin(t * 3), pitch=-12 + 4 * math.sin(t * 2))
 side_cam = lambda t: Cam([-2.6, 1.0, 0.3], yaw=90, pitch=-12)
 
-v = "-v" in sys.argv
-res = [
-    run("fall sideways, fixed cam", lambda t: fall_side(t), fixed, expect=True, verbose=v),
-    run("fall TOWARD camera", lambda t: fall_side(t, axis="toward"), fixed, expect=True, verbose=v),
-    run("fall away from camera", lambda t: fall_side(t, axis="away"), fixed, expect=True, verbose=v),
-    run("fall sideways, robot moving", lambda t: fall_side(t), moving, expect=True, verbose=v),
-    run("fall seen from side camera", lambda t: fall_side(t, axis="toward"), side_cam, expect=True, verbose=v),
-    run("slow lie with kneel stage", lie_slow, fixed, total=7.0, expect=False, verbose=v),
-    run("sit on chair", sit_chair, fixed, expect=False, verbose=v),
-    run("stooped walk, robot moving", stoop_walk, moving, expect=False, verbose=v),
-    run("quick sit on floor", plop_floor, fixed, expect=False, verbose=v),
-]
-print("3D 규칙: %d/%d 통과" % (sum(res), len(res)))
+if __name__ == "__main__":
+    v = "-v" in sys.argv
+    res = [
+        run("fall sideways, fixed cam", lambda t: fall_side(t), fixed, expect=True, verbose=v),
+        run("fall TOWARD camera", lambda t: fall_side(t, axis="toward"), fixed, expect=True, verbose=v),
+        run("fall away from camera", lambda t: fall_side(t, axis="away"), fixed, expect=True, verbose=v),
+        run("fall sideways, robot moving", lambda t: fall_side(t), moving, expect=True, verbose=v),
+        run("fall seen from side camera", lambda t: fall_side(t, axis="toward"), side_cam, expect=True, verbose=v),
+        run("slow lie with kneel stage", lie_slow, fixed, total=7.0, expect=False, verbose=v),
+        run("sit on chair", sit_chair, fixed, expect=False, verbose=v),
+        run("stooped walk, robot moving", stoop_walk, moving, expect=False, verbose=v),
+        run("quick sit on floor", plop_floor, fixed, expect=False, verbose=v),
+    ]
+    print("3D 규칙: %d/%d 통과" % (sum(res), len(res)))

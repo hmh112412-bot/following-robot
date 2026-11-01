@@ -2591,6 +2591,8 @@ GameObject:
   - component: {fileID: 1176909956}
   - component: {fileID: 1176909958}
   - component: {fileID: 1176909959}
+  - component: {fileID: 1176909960}
+  - component: {fileID: 1176909961}
   m_Layer: 0
   m_Name: Elder
   m_TagString: Player
@@ -2703,6 +2705,83 @@ Rigidbody:
   m_Interpolate: 0
   m_Constraints: 0
   m_CollisionDetection: 0
+--- !u!114 &1176909960
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1176909953}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d7ba5d08d92679b49875716595af43c0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SeniorHealth.SeniorVitals
+  preset: 0
+  profile:
+    senior_id: grandma
+    age: 72
+    gender: 1
+    height: 155
+    weight: 60
+    cholesterol: 1
+    gluc: 1
+    smoke: 0
+    alco: 0
+    active: 1
+    hba1c: 5.4
+    heart_disease: 0
+  baseSystolic: 118
+  baseDiastolic: 76
+  fastingGlucose: 92
+  mealRise: 50
+  mealPeakMinutes: 45
+  morningSurge: 8
+  nightDip: 10
+  walkRise: 15
+  medicationDrop: 12
+  crisisRise: 70
+  walkGlucoseDropPerMin: 0.4
+  hypoDropPerMin: 2
+  hypoFloor: 45
+--- !u!114 &1176909961
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1176909953}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fadbe3957ef2e3b4d8d877ee36ce55f1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SeniorHealth.HealthScenarioDriver
+  senior: {fileID: 1176909960}
+  useSchedule: 1
+  medicationInSchedule: 0
+  medicationTime: 09:00
+  schedule:
+  - time: 07:30
+    type: 0
+    mealSize: 1
+  - time: 10:00
+    type: 1
+    mealSize: 1
+  - time: 10:40
+    type: 2
+    mealSize: 1
+  - time: 12:30
+    type: 0
+    mealSize: 1
+  - time: 16:00
+    type: 1
+    mealSize: 1
+  - time: 16:30
+    type: 2
+    mealSize: 1
+  - time: 18:30
+    type: 0
+    mealSize: 1
 --- !u!64 &1233574685
 MeshCollider:
   m_ObjectHideFlags: 0
@@ -4645,6 +4724,7 @@ GameObject:
   - component: {fileID: 1292735187}
   - component: {fileID: 1292735186}
   - component: {fileID: 1292735185}
+  - component: {fileID: 1292735188}
   m_Layer: 0
   m_Name: CareRobot
   m_TagString: Untagged
@@ -4695,7 +4775,11 @@ MonoBehaviour:
   itemReach: 1.1
   elderStop: 1.1
   followDistance: 1.6
+  backOffMargin: 0.5
+  backOffSpeed: 0.6
   personHeight: 1.7
+  maxTilt: 35
+  tiltSpeed: 60
   startHour: 8.8
   simMinutesPerSecond: 1
   medicineHours:
@@ -4743,6 +4827,42 @@ NavMeshAgent:
   m_BaseOffset: 0
   m_WalkableMask: 4294967295
   m_ObstacleAvoidanceType: 4
+--- !u!114 &1292735188
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1292735183}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4d5e89c62c77310488d0c78055fe5720, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SeniorHealth.RobotHealthMonitor
+  senior: {fileID: 1176909960}
+  api: {fileID: 1916113097}
+  brain: {fileID: 1292735185}
+  measureIntervalMin: 10
+  arriveDistance: 2.5
+  registerRetrySeconds: 2
+  onApproachSenior:
+    m_PersistentCalls:
+      m_Calls: []
+  onResumeFollow:
+    m_PersistentCalls:
+      m_Calls: []
+  onSpeak:
+    m_PersistentCalls:
+      m_Calls: []
+  onNotifyGuardian:
+    m_PersistentCalls:
+      m_Calls: []
+  onCallEmergency:
+    m_PersistentCalls:
+      m_Calls: []
+  onDailyRisk:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &1314146852 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: b35638d12b1457d49bc99717fcfa4a83, type: 3}
@@ -5510,6 +5630,102 @@ Transform:
   m_CorrespondingSourceObject: {fileID: -6738459475709616398, guid: dae172041db961746b2bb6b2cae2b5f0, type: 3}
   m_PrefabInstance: {fileID: 1286776138}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &1916113094
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1916113099}
+  - component: {fileID: 1916113098}
+  - component: {fileID: 1916113097}
+  - component: {fileID: 1916113096}
+  - component: {fileID: 1916113095}
+  m_Layer: 0
+  m_Name: HealthSystem
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1916113095
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1916113094}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3e3beb5b7d38d374c8d16c29cdbe95d0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SeniorHealth.HealthDebugHud
+  senior: {fileID: 1176909960}
+  monitor: {fileID: 1292735188}
+  speechSeconds: 8
+--- !u!114 &1916113096
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1916113094}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 79898c0cc1d66a64d9177e1d941f1896, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SeniorHealth.HealthServerLauncher
+  pythonExe: 
+  serverFolder: 
+  port: 8000
+  autoStart: 1
+--- !u!114 &1916113097
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1916113094}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: df1db26c56ad09f42a386ea21a57c38d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SeniorHealth.HealthApiClient
+  baseUrl: http://127.0.0.1:8000
+  timeoutSeconds: 5
+--- !u!114 &1916113098
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1916113094}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aaab3953e265bc9469c92a69a07f4722, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SeniorHealth.SimClock
+  syncWithCareBrain: 1
+  minutesPerSecond: 1
+  startMinuteOfDay: 360
+  paused: 0
+--- !u!4 &1916113099
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1916113094}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1919160214
 GameObject:
   m_ObjectHideFlags: 0
@@ -10463,3 +10679,4 @@ SceneRoots:
   - {fileID: 1403118041}
   - {fileID: 564133836}
   - {fileID: 359316059}
+  - {fileID: 1916113099}

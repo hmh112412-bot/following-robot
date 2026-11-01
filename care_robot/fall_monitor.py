@@ -105,7 +105,8 @@ class FallMonitor:
                 self.detector.posture = "-"
         else:
             box = target.get("box") if target and target.get("found") else None
-            ev = self.detector.update(frame, box, view=DepthView.make(info), label=info.get("elderPose", ""))
+            ev = self.detector.update(frame, box, view=DepthView.make(info), label=info.get("elderPose", ""),
+                                      motion=info.get("elderMotion", ""))
             if ev is not None and self.state == "watch":
                 self._start_countdown(ev["reason"])
 

@@ -23,7 +23,8 @@ SCENE_GAP = 2.0           # 이보다 오래 기록이 비면 다른 장면
 def load(folder):
     """기록 한 장씩: (t, 동작, meta, view, features3d 결과, npz)"""
     for path in sorted(glob.glob(os.path.join(folder, "*.npz"))):
-        z = np.load(path)
+        with np.load(path) as zf:      # 바로 닫음 (자동 만들기 기록은 1만 장이 넘어 파일을 열어 두면 오류)
+            z = {k: zf[k] for k in zf.files}
         meta = json.loads(str(z["meta"]))
         view = DepthView(z["depth"].astype(np.float32), meta, meta["img_w"], meta["img_h"], meta["vfov"])
         f = fd.features3d(z["box"].tolist(), z["kp"], z["conf"], view)

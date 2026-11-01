@@ -1,8 +1,9 @@
-# 낙상 감지 (규칙 기반): 로봇 카메라 사진 -> YOLO 포즈(관절 17개) -> 몇 초 동안의 움직임으로 판단
+# 낙상 감지: 로봇 카메라 사진 -> YOLO 포즈(관절 17개) -> 몇 초 동안의 움직임으로 판단
 #
 #   3D (Unity 깊이 영상이 올 때, 기본): 관절 + 깊이 -> 바닥에서 몇 m, 몇 m/s 로 판단 (FallRules3D)
 #       로봇이 움직이거나 어르신이 카메라 쪽으로 넘어져도 높이가 그대로 맞음
 #   2D (깊이가 없을 때): 사진 속 픽셀 위치로 판단 (FallRules, 예전 방식)
+#   3D 의 마지막 판단(넘어짐 / 일부러 누움)은 FALL_JUDGE: 학습한 Random Forest(기본) 또는 조건문
 #
 #   낙상            : 서 있다가 짧은 시간(FAST_SEC) 안에 몸이 눕혀지고, 떨어지는 속도가 빠르고,
 #                     그대로 바닥에 머묾(CONFIRM_SEC)
@@ -62,6 +63,18 @@ LOW_GAP = 0.5             # 낙상 확정 대기/누워 있는 중에 "누움" �
 HISTORY_SEC_3D = 8.0      # 이만큼 거슬러 봄. L(천천히 눕기)은 5초쯤 걸림 -> 4초면 서 있던 모습이 기록에서 빠져
                           # 무릎 꿇은 채 몸통이 곧은 장면을 출발점으로 잡아 "0.5초 만에 쓰러짐" 으로 오판했음
 
+# ---- 학습한 모델로 판단 (fall_ml.py 로 만듦) ----
+# "rf"    : 서 있다가 누운 순간, 특징값 13개를 Random Forest 에 넣어 낙상인지 판단 (models/fall_rf.joblib)
+#           Unity 기록 255장면 시험: 조건문 81.6% -> RF 93.7% (무릎 꿇다 쓰러짐 1/20 -> 12/20)
+# "xgb"   : 같은 특징값 13개를 XGBoost 에 넣어 판단 (models/fall_xgb.joblib, fall_compare.py train 으로 만듦)
+#           같은 시험에서 92.9% (RF 와 1~2장면 차이). 비교용
+# "rules" : 예전 조건문 (FAST_SEC_3D, FALL_SPEED_MS, STAGE_SEC_3D). 모델 파일이 없거나 못 읽어도 이걸로
+FALL_JUDGE = "rf"
+RF_MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "fall_rf.joblib")
+XGB_MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "fall_xgb.joblib")
+JUDGE_NAME = {"rf": "RF", "xgb": "XGBoost"}.get(FALL_JUDGE, "RF")      # 판단 이유에 보이는 모델 이름
+RF_THRESHOLD = 0.5        # 낙상 확률이 이 이상이면 낙상
+
 # ---- 낙상 장면 기록 (규칙 맞추기용) ----
 # Unity 테스트 동작(F, L) 중인 사진마다 깊이 + 관절 + 특징을 care_robot/fall_logs/<시각>/ 에 저장 (앞 3초 포함)
 # 다시 보기: python fall_replay.py fall_logs\<시각>
@@ -69,7 +82,7 @@ HISTORY_SEC_3D = 8.0      # 이만큼 거슬러 봄. L(천천히 눕기)은 5초
 RECORD = True
 RECORD_PRE = 30           # 동작 시작 전 몇 장을 같이 저장
 RECORD_POST_SEC = 3.0     # 동작이 끝난 뒤 몇 초 더 저장
-RECORD_MAX = 3000         # 한 번 실행에 최대 몇 장
+RECORD_MAX = 30000        # 한 번 실행에 최대 몇 장 (한 장 약 7KB. Unity N 키 자동 만들기 200번 = 약 15000장)
 
 # COCO 관절 번호
 L_SH, R_SH = 5, 6
@@ -288,6 +301,79 @@ def features3d(box, kp, conf, view):
             "pca": ratio or 0.0, "posture": posture}
 
 
+RF_FEATURES = [
+    ("descent", "서 있다가 누울 때까지 걸린 시간 (초)"),
+    ("speed", "엉덩이가 내려간 가장 빠른 속도 (m/초, 0.2초 구간)"),
+    ("drop", "엉덩이가 내려간 양 (m)"),
+    ("from", "서 있을 때 엉덩이 높이 (m)"),
+    ("stage", "받치는 단계 시간 (초)"),
+    ("drop03", "0.3초 안에 가장 많이 내려간 양 (m)"),
+    ("drop06", "0.6초 안에 가장 많이 내려간 양 (m)"),
+    ("drop10", "1.0초 안에 가장 많이 내려간 양 (m)"),
+    ("last1", "누움 직전 1초 동안 내려간 양 (m)"),
+    ("tilt_rate", "몸통이 가장 빨리 기운 속도 (도/초, 0.2초 구간)"),
+    ("hip_now", "판단할 때 엉덩이 높이 (m)"),
+    ("top_now", "판단할 때 몸 꼭대기 높이 (m)"),
+    ("tilt_now", "판단할 때 몸통 기울기 (도)"),
+]
+RF_NAMES = [k for k, _ in RF_FEATURES]
+
+
+def _max_drop(ts, hs, win):
+    best = 0.0
+    for a in range(len(ts)):
+        for b in range(a + 1, len(ts)):
+            if ts[b] - ts[a] > win + 0.05:
+                break
+            best = max(best, hs[a] - hs[b])
+    return best
+
+
+def scene_features(t_low, info, hist):
+    """판단 순간의 특징값 13개 (RF_NAMES 순서). info = FallRules3D._descent 결과, hist = 최근 기록"""
+    t0 = t_low - info["descent"]
+    seg = [(t, f) for t, f in hist if t >= t0 - 1e-3]
+    ts = np.array([t for t, _ in seg])
+    raw = np.array([f["hip_h"] for _, f in seg])
+    hs = np.array([np.median(raw[max(k - 1, 0):k + 2]) for k in range(len(raw))])
+    tilt = np.array([f["angle"] for _, f in seg])
+    rate = 0.0
+    for a in range(len(ts)):
+        for b in range(a + 1, len(ts)):
+            if ts[b] - ts[a] >= SPEED_SPAN:
+                rate = max(rate, (tilt[b] - tilt[a]) / (ts[b] - ts[a]))
+                break
+    before = [h for t, h in zip(ts, hs) if t <= t_low - 1.0]
+    at_low = [h for t, h in zip(ts, hs) if t <= t_low + 1e-3]
+    last1 = (before[-1] if before else hs[0]) - (at_low[-1] if at_low else hs[-1])
+    now = hist[-1][1]
+    v = dict(info, drop03=_max_drop(ts, hs, 0.3), drop06=_max_drop(ts, hs, 0.6), drop10=_max_drop(ts, hs, 1.0),
+             last1=last1, tilt_rate=rate, hip_now=now["hip_h"], top_now=now["top_h"], tilt_now=now["angle"])
+    return [float(v[k]) for k in RF_NAMES]
+
+
+_rf = None
+
+
+def _rf_model():
+    """FALL_JUDGE 의 모델 파일(fall_rf / fall_xgb)을 한 번만 읽음. 없거나 특징값 순서가 다르면 None (조건문으로 판단)"""
+    global _rf
+    if _rf is None:
+        _rf = False
+        try:
+            import joblib
+            path = XGB_MODEL if FALL_JUDGE == "xgb" else RF_MODEL
+            saved = joblib.load(path)
+            if list(saved["names"]) != RF_NAMES:
+                print("[fall] 모델의 특징값이 달라서 조건문으로 판단합니다. 모델을 다시 학습하세요")
+            else:
+                _rf = saved["model"]
+                print("[fall] 낙상 판단: %s (%s)" % ("XGBoost" if FALL_JUDGE == "xgb" else "Random Forest", path))
+        except Exception as e:
+            print("[fall] 낙상 판단 모델을 못 읽어서 조건문으로 판단합니다:", e)
+    return _rf or None
+
+
 class FallRules3D:
     """FallRules 와 같은 흐름을 바닥 기준 실제 높이(m)로 판단"""
 
@@ -300,9 +386,12 @@ class FallRules3D:
         self.pending = None
         self.last_seen = 0.0
         self.note = ""
+        self.use_rf = FALL_JUDGE in ("rf", "xgb")
 
     def reset(self):
+        use_rf = self.use_rf
         self.__init__()
+        self.use_rf = use_rf
 
     def update(self, t, f):
         if f is None:
@@ -349,9 +438,19 @@ class FallRules3D:
                 self.state = "resting"
                 self.note = "누워 있는 모습 (넘어지는 순간은 못 봄)"
                 return None
-            fast = info["descent"] <= FAST_SEC_3D and info["speed"] >= FALL_SPEED_MS
-            if fast and not info["prep"]:
+            model = _rf_model() if self.use_rf else None
+            if model is not None:
+                p = float(model.predict_proba([scene_features(self.low_since, info, list(self.hist))])[0][1])
+                info = dict(info, p=p)
+                is_fall = p >= RF_THRESHOLD
+            else:
+                is_fall = info["descent"] <= FAST_SEC_3D and info["speed"] >= FALL_SPEED_MS and not info["prep"]
+            if is_fall:
                 self.state, self.pending = "falling", info
+            elif model is not None:
+                self.state = "resting"
+                self.note = "일부러 앉거나 누움 (%s 낙상 확률 %d%%, %.1f초) -> 낙상 아님" % (
+                    JUDGE_NAME, round(100 * info["p"]), info["descent"])
             else:
                 self.state = "resting"
                 why = "무릎 꿇기/앉기로 몸을 받침 %.1f초" % info["stage"] if info["prep"] else \
@@ -363,6 +462,9 @@ class FallRules3D:
             self.state = "down"
             ev = dict(self.pending, type="fall", reason="빠르게 쓰러짐 (%.1f초, 엉덩이 %.1fm/s, %.2fm -> %.2fm)" %
                       (self.pending["descent"], self.pending["speed"], self.pending["from"], f["hip_h"]))
+            if "p" in self.pending:
+                ev["reason"] = "낙상 (%s 확률 %d%%, %.1f초 만에 누움, %.2fm -> %.2fm)" % (
+                    JUDGE_NAME, round(100 * self.pending["p"]), self.pending["descent"], self.pending["from"], f["hip_h"])
             self.note = ev["reason"]
             return ev
 
@@ -416,12 +518,12 @@ class _Recorder:
         self.count = 0
         self.until = 0.0
 
-    def add(self, t, label, view, box, kp, conf, f):
+    def add(self, t, label, view, box, kp, conf, f, motion=""):
         if self.count >= RECORD_MAX:
             return
         rec = {"t": t, "label": label or "", "depth": view.d.astype(np.float16), "meta": json.dumps(view.meta),
                "box": np.asarray(box, np.float32), "kp": np.asarray(kp, np.float32),
-               "conf": np.asarray(conf, np.float32), "feat": json.dumps(f)}
+               "conf": np.asarray(conf, np.float32), "feat": json.dumps(f), "motion": motion or ""}
         if label not in (None, "", "Stand"):
             self.until = t + RECORD_POST_SEC
         if t > self.until:
@@ -499,17 +601,18 @@ class FallDetector:
             i = int(areas.argmax())
         return boxes[i], r.keypoints.xy[i].cpu().numpy(), r.keypoints.conf[i].cpu().numpy()
 
-    def update(self, frame, target_box, t=None, view=None, label=""):
+    def update(self, frame, target_box, t=None, view=None, label="", motion=""):
         """view: depth3d.DepthView (없으면 2D). label: Unity 테스트 동작 (Stand/Falling/Lying/Down/GettingUp).
+        motion: Unity 동작 이름 (FallSide, KneelCollapse, SitLie ... 기록용)
         반환: 낙상 사건 dict 또는 None"""
-        ev = self._update(frame, target_box, time.time() if t is None else t, view, label)
+        ev = self._update(frame, target_box, time.time() if t is None else t, view, label, motion)
         note = self.rules.note
         if note and note != self.last_note:
             print("[fall]", note, "|", self.posture)
         self.last_note = note
         return ev
 
-    def _update(self, frame, target_box, t, view, label):
+    def _update(self, frame, target_box, t, view, label, motion=""):
         if self.model is None:
             return None
         r = self.model(frame, verbose=False)[0]
@@ -526,7 +629,7 @@ class FallDetector:
             self.rules.reset()           # 다른 방식으로 바뀌면 예전 기록과 이어 붙이지 않음
             print("[fall] 판단 방식:", "3D (깊이, 바닥 기준 m)" if mode == "3d" else "2D (사진 픽셀)")
         if f3 is not None and self.recorder is not None:
-            self.recorder.add(t, label, view, self.last_box, kp, conf, f3)
+            self.recorder.add(t, label, view, self.last_box, kp, conf, f3, motion)
         if f3 is not None:
             self.posture = "%s %d° 엉덩이 %.2fm 몸 %.2fm" % (f3["posture"], f3["angle"], f3["hip_h"], f3["top_h"])
             return self.rules3d.update(t, f3)

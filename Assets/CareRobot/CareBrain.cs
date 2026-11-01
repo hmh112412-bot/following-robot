@@ -223,7 +223,7 @@ public class CareBrain : MonoBehaviour
         lastRequestText = who + ": " + q.type + (string.IsNullOrEmpty(q.item) ? "" : " " + q.item);
     }
 
-    void SetFollow(bool on)
+    public void SetFollow(bool on)     // G 키, CareFall 자동 만들기(N 키)
     {
         followMode = on;
         message = on ? "어르신 따라다니기 시작" : "따라다니기 멈춤";
