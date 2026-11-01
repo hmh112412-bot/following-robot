@@ -109,3 +109,7 @@ InitTestScene*.unity*
 /[Aa]ssets/[Ss]ceneDependencyCache*
 
 /Git/
+
+# 개인 설정 (각자 PC 경로, 카카오 열쇠) - 올리지 않음
+GuardianAlert.txt
+PythonPaths.txt
